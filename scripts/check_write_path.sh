@@ -43,7 +43,7 @@ stop_server() {
 }
 trap 'stop_server; rm -f "$LOG"; rm -rf "$WWW_ROOT"' EXIT
 
-"$SERVER_BIN" --root "$WWW_ROOT" >"$LOG" 2>&1 &
+"$SERVER_BIN" --port "$PORT" --root "$WWW_ROOT" >"$LOG" 2>&1 &
 SERVER_PID=$!
 sleep 0.5
 kill -0 "$SERVER_PID" 2>/dev/null || { echo "FAIL: server did not start (port $PORT in use?)"; exit 1; }
@@ -198,7 +198,7 @@ else
     stop_server
     STRACE_LOG="$(mktemp)"
 WWW_ROOT="$(mktemp -d)" # WEB-11: document root for the /static/ mount
-    strace -f -e trace=epoll_ctl -o "$STRACE_LOG" "$SERVER_BIN" --root "$WWW_ROOT" >/dev/null 2>&1 &
+    strace -f -e trace=epoll_ctl -o "$STRACE_LOG" "$SERVER_BIN" --port "$PORT" --root "$WWW_ROOT" >/dev/null 2>&1 &
     SERVER_PID=$!
     sleep 0.7
     # small echo: never needs EPOLLOUT
