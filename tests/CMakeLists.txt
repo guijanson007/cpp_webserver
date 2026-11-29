@@ -22,6 +22,11 @@ if(WEBSERVER_HAS_WCHARACTER_CONVERSION)
     endforeach()
 endif()
 
+# WEB-18: CI configures with CMAKE_COMPILE_WARNING_AS_ERROR=ON. GoogleTest is third-party code, so a
+# new compiler warning inside it must not fail the build; every project target stays -Werror with
+# -Wall -Wextra -Wpedantic.
+set_target_properties(gtest gtest_main gmock gmock_main PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+
 include(GoogleTest)
 
 add_executable(common_tests
