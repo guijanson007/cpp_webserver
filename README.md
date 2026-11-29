@@ -298,7 +298,7 @@ Routes: `GET /`, `POST /echo` (demo) and `/static/...` (files from `--root`).
 
 ## Test
 
-Unit tests use GoogleTest and live in a single target, `common_tests` (259 tests, 1 of them a
+Unit tests use GoogleTest and live in a single target, `common_tests` (270 tests, 1 of them a
 disabled known-gap test). Each test has a 30 s `ctest` timeout so a hang fails:
 
 ```sh
@@ -310,13 +310,18 @@ build/tests/common_tests --gtest_filter='RouterTest*'   # WEB-10 tests
 build/tests/common_tests --gtest_filter='RouterTest.*Throw*:RouterTest.*Exception*'   # WEB-12 tests
 build/tests/common_tests --gtest_filter='Mime*:FileReader*:StaticFileHandler*:RouterMount*:ParseRootDirectory*'   # WEB-11 tests
 build/tests/common_tests --gtest_filter='ParseIdleTimeout*:ServerIdleTimeout*'   # WEB-13 tests (~13 s)
+build/tests/common_tests --gtest_filter='ServerBufferTest*'   # WEB-17 buffer tests (~5 s)
 ```
 
 Add new test files to the `common_tests` source list in `tests/CMakeLists.txt`.
 `SocketIo` tests use `socketpair`, and the parser, response and keep-alive tests are pure
 functions over strings, so none of them need the network. The file and static-handler tests
-build a fresh temp directory per test. `ServerIdleTimeoutTest` runs a real `Server` and
-`EpollReactor` in-process on a loopback port and drives `run()` itself.
+build a fresh temp directory per test. `ServerIdleTimeoutTest` and `ServerBufferTest` run a real
+`Server` and `EpollReactor` in-process on a loopback port and drive `run()` themselves (shared
+fixture in `tests/ServerTestHelpers.h`). `ServerBufferTest` pins the read and write buffer
+behaviour: byte-by-byte and split requests, pipelining (including HEAD framing), a kept partial
+trailing request, parse errors that drop the rest, and an 8 MiB response to a slow reader with a
+small `SO_RCVBUF` (byte-exact, the `EPOLLOUT` path) while another client is still served.
 
 ### End-to-end check scripts
 
@@ -366,10 +371,10 @@ Planned: `docs/PERFORMANCE.md`.
 
 ## Progress
 
-### Estimated completion: 88%
+### Estimated completion: 90%
 
 ```
-[##################..]  88%   (42 of 48 required items)
+[##################..]  90%   (43 of 48 required items)
 ```
 
 How it is computed: the checklist below has 48 required items across milestones M1-M5.
@@ -433,7 +438,7 @@ average done item, so real progress is probably a bit lower.
 - [x] `--idle-timeout` flag (0-3600 s, `0` disables, default 60) with `ServerConfigParser::parseIdleTimeout`
 - [x] Idle-timeout end-to-end checks: `check_idle_timeout.sh` (11 checks) and `--idle-timeout` cases in `check_args.sh`
 
-**M4 (partial, 14/15): Quality foundations**
+**M4 (done, 15/15): Quality foundations**
 
 - [x] Router unit tests (`RouterTest`, 13 tests plus concept `static_assert`s) (WEB-10)
 - [x] GoogleTest wired in through `FetchContent`
@@ -457,6 +462,8 @@ average done item, so real progress is probably a bit lower.
   (WEB-16)
 - [x] clang-tidy runner and CI job: `scripts/run_clang_tidy.sh`, `clang-tidy` job, any finding fails
   CI (WEB-16)
+- [x] Buffer unit tests: `ServerBufferTest` (11, in-process: partial reads, pipelining, parse-error
+  drop, backpressure, close and half-close after a full flush) (WEB-17)
 
 Also done and not counted separately: `Result<T, Error>` error handling with concept
 constraints, `SocketIo` wrapper layer, `FileDescriptor` RAII, seven end-to-end check scripts
@@ -464,10 +471,6 @@ constraints, `SocketIo` wrapper layer, `FileDescriptor` RAII, seven end-to-end c
 `Connection` token-list handling.
 
 ### Planned
-
-**M4: Quality (14/15 done, the fourteen done items are listed above)**
-
-- [ ] Buffer unit tests
 
 **M5: Polish (0/5)**
 

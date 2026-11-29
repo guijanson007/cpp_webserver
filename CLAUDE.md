@@ -113,7 +113,8 @@ common/include/common/FileReader.h       openDirectory (O_PATH), readRegularFile
 server/include/server/ServerConfigParser.h  per-flag validation (port, cap, backlog, --root)
 server/include/server/Server.h           listener, accept loop, client table, clientCallback
 server/src/main.cpp                      wiring only
-tests/                                   GoogleTest (FetchContent): error, result, socketio, parser, response, request (keep-alive), router, mime, file_reader, static_file_handler, server_config_parser, server_idle_timeout tests
+tests/                                   GoogleTest (FetchContent): error, result, socketio, parser, response, request (keep-alive), router, mime, file_reader, static_file_handler, server_config_parser, server_idle_timeout, server_buffer tests;
+                                         ServerTestHelpers.h = shared in-process Server fixture (WEB-17)
 scripts/check_*.sh                       WEB-1..WEB-4 and WEB-7 checks (see Workflow conventions)
 docs/tickets/WEB-<n>.md                  tickets from /next_task
 .github/workflows/ci.yml                 CI (WEB-15): gcc + clang build/ctest, check_http.sh, ASan+UBSan ctest, clang-tidy (WEB-16)
@@ -208,7 +209,9 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
 ## Workflow conventions
 
 - Tickets: `/next_task` writes `WEB-<n>`; put the id in every commit message. Latest:
-  WEB-16 (done: clang-tidy, `.clang-tidy` + `tests/.clang-tidy`, `scripts/run_clang_tidy.sh`, CI job
+  WEB-17 (done: `ServerBufferTest`, 11 in-process buffer tests over loopback, fixture moved to
+  `tests/ServerTestHelpers.h`; every case was mutation-checked against `Server.h`; M4 complete).
+  Before that WEB-16 (done: clang-tidy, `.clang-tidy` + `tests/.clang-tidy`, `scripts/run_clang_tidy.sh`, CI job
   `clang-tidy` with clang-tidy 18; all findings fixed, no `NOLINT`; `client/` removed). Before that
   WEB-15 (done: GitHub Actions CI, `ubuntu-24.04`, CMake 4.3.4 via `pipx`; `build (gcc)` = ctest +
   `check_http.sh`, `build (clang)` = ctest, `sanitize` = GCC ASan + UBSan ctest; gtest
@@ -219,8 +222,8 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
   Before that WEB-12 (done: handler exceptions -> 500 + close in `Router::route`, close flags combined in `Server`,
   `class [[nodiscard]] Result`, `-Wall -Wextra -Wpedantic` on every target). Before that WEB-11 (done: static files, MIME, `openat2` traversal protection, `Router::mount`, required `--root`,
   `static-*` cases in `check_http.sh`). Before that WEB-10 (done: router, 404/405, routing section in `check_http.sh`). Before that WEB-9 (done: strict argument parsing, `check_args.sh`). Before that WEB-8 (done: `Content-Length` bodies, 413, `Transfer-Encoding` 501, read-result check before
-  parsing, body section in `check_http.sh`). Next: `-Werror` in CI, buffer unit tests (last M4
-  item), or the WEB-13 follow-ups in Known issues.
+  parsing, body section in `check_http.sh`). Next: `-Werror` in CI, then M5 (README/benchmarks/profiling), or the WEB-13
+  follow-ups in Known issues.
 - Verification scripts live in `scripts/`: `check_connection_limit.sh` (WEB-1),
   `check_reactor.sh` (WEB-2, uses strace and `ss`), `check_write_path.sh` (WEB-3),
   `check_scale.sh` (WEB-4: cap, 10k idle connections, fd exhaustion), `check_args.sh` (WEB-9: CLI validation), `check_idle_timeout.sh` (WEB-13: idle close, activity
@@ -228,9 +231,11 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
   keep-alive, HTTP/1.0, pipelining, error statuses, POST bodies, 413, routing, static files, curl). `check_write_path.sh` and `check_scale.sh`
   speak HTTP now (backpressure = 100k pipelined requests). All pass on `web-13`. Every script starts the server with a temp `--root` (it is required).
   Scripts count connections with `ss`, not server logs. Pass `--max-connections` explicitly.
-- Unit tests: `ctest --test-dir build --output-on-failure` (259 tests on `web-13`, 1 of
+- Unit tests: `ctest --test-dir build --output-on-failure` (270 tests on `web-17`, 1 of
   them `DISABLED_`: repeated `Connection` headers; 30 s timeout per test). Add a test with every new parser/router/buffer
   unit; `SocketIo` tests use `socketpair`; parser, response and keep-alive tests are socket-free.
+  In-process `Server` tests derive from `test_support::ServerFixture` (`tests/ServerTestHelpers.h`):
+  the test pumps `reactor.run()` with a 20 ms tick timerfd; wait with `pumpUntil`, never a fixed sleep.
 
 ## Webserver ticket workflow (WEB-N)
 

@@ -35,6 +35,7 @@ add_executable(common_tests
     router_test.cpp
     server_config_parser_test.cpp
     server_idle_timeout_test.cpp
+    server_buffer_test.cpp
     mime_types_test.cpp
     file_reader_test.cpp
     static_file_handler_test.cpp
