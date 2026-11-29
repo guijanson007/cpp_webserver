@@ -15,8 +15,8 @@ tested and benchmarked server where every design decision is backed by profiling
 > 500 instead of taking the server down. Idle keep-alive connections are closed after
 > `--idle-timeout` seconds (WEB-13), which completes M3. An opt-in ASan + UBSan build runs every
 > test and check script clean (WEB-14). GitHub Actions builds and tests every push and pull
-> request with GCC, Clang and ASan + UBSan (WEB-15), and clang-tidy runs with zero findings as a CI
-> job (WEB-16).
+> request with GCC, Clang and ASan + UBSan (WEB-15), clang-tidy runs with zero findings as a CI
+> job (WEB-16), and any compiler warning in project code fails CI (WEB-18).
 > See [Progress](#progress).
 
 ## Platform and design decisions
@@ -230,6 +230,16 @@ GCC or Clang. GoogleTest's own targets get `-Wno-character-conversion` when the 
 it (Clang 21+ warns inside GoogleTest 1.15.2). The oldest toolchain tested is the CI one:
 Ubuntu 24.04 with glibc 2.39, GCC 13 and Clang 18.
 
+CI treats warnings as errors (WEB-18) with CMake's `CMAKE_COMPILE_WARNING_AS_ERROR`; local builds
+don't, unless you ask for it:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+```
+
+GoogleTest's own targets are exempt (third-party code), and `cmake --compile-no-warning-as-error`
+turns it off for one build.
+
 Sanitizer build (AddressSanitizer + UndefinedBehaviorSanitizer, off by default, WEB-14):
 
 ```sh
@@ -326,7 +336,8 @@ small `SO_RCVBUF` (byte-exact, the `EPOLLOUT` path) while another client is stil
 ### End-to-end check scripts
 
 These start the server themselves. Each takes `[server-binary] [port]` and defaults to
-`build/server/server` and port 8080.
+`build/server/server` and port 8080, except `check_connection_limit.sh`, which takes
+`[server-binary] [limit] [attempts] [port]` (defaults 10, 15, 8080).
 
 | Script | Verifies |
 | --- | --- |
@@ -348,9 +359,9 @@ temporary `--root`.
 
 | Job | What it runs |
 | --- | --- |
-| `build (gcc)` | Debug build, all unit tests, `scripts/check_http.sh` |
-| `build (clang)` | Debug build, all unit tests |
-| `sanitize (asan + ubsan, gcc)` | `-DWEBSERVER_SANITIZE=ON` build, all unit tests with `abort_on_error` / `halt_on_error`, so any report fails the job |
+| `build (gcc)` | Debug build with warnings as errors, all unit tests, `scripts/check_http.sh` |
+| `build (clang)` | Debug build with warnings as errors, all unit tests |
+| `sanitize (asan + ubsan, gcc)` | `-DWEBSERVER_SANITIZE=ON` build with warnings as errors, all unit tests with `abort_on_error` / `halt_on_error`, so any report fails the job |
 | `clang-tidy` | clang-tidy 18 over every project translation unit (`scripts/run_clang_tidy.sh`), any finding fails the job (WEB-16) |
 
 Not run in CI: `check_scale.sh` (needs `ulimit -n 20000` and 10k sockets), `check_reactor.sh`
@@ -518,7 +529,10 @@ constraints, `SocketIo` wrapper layer, `FileDescriptor` RAII, seven end-to-end c
 - [x] `Server` and `EpollReactor` could be moved while the reactor held `[this]` handlers; copy and
   move are deleted now (WEB-16)
 - [x] Unused `client/` removed (it padded every message with NUL bytes to 1028) (WEB-16)
-- [ ] `-Werror` in CI (GCC 13/16 and Clang 18/22 are warning-free)
+- [x] `-Werror` in CI: `CMAKE_COMPILE_WARNING_AS_ERROR` in the build and sanitize jobs, GoogleTest
+  exempt (WEB-18)
+- [x] `check_connection_limit.sh`, `check_reactor.sh` and `check_write_path.sh` ignored their port
+  argument and always started the server on 8080 (WEB-18)
 
 ### Profiling plan
 

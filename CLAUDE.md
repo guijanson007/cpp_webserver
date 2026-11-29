@@ -209,6 +209,8 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
 ## Workflow conventions
 
 - Tickets: `/next_task` writes `WEB-<n>`; put the id in every commit message. Latest:
+  WEB-18 (done: `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` in the CI `build` and `sanitize` jobs, GoogleTest
+  targets exempt; three check scripts now pass `--port`; M4 closed). Before that
   WEB-17 (done: `ServerBufferTest`, 11 in-process buffer tests over loopback, fixture moved to
   `tests/ServerTestHelpers.h`; every case was mutation-checked against `Server.h`; M4 complete).
   Before that WEB-16 (done: clang-tidy, `.clang-tidy` + `tests/.clang-tidy`, `scripts/run_clang_tidy.sh`, CI job
@@ -222,7 +224,7 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
   Before that WEB-12 (done: handler exceptions -> 500 + close in `Router::route`, close flags combined in `Server`,
   `class [[nodiscard]] Result`, `-Wall -Wextra -Wpedantic` on every target). Before that WEB-11 (done: static files, MIME, `openat2` traversal protection, `Router::mount`, required `--root`,
   `static-*` cases in `check_http.sh`). Before that WEB-10 (done: router, 404/405, routing section in `check_http.sh`). Before that WEB-9 (done: strict argument parsing, `check_args.sh`). Before that WEB-8 (done: `Content-Length` bodies, 413, `Transfer-Encoding` 501, read-result check before
-  parsing, body section in `check_http.sh`). Next: `-Werror` in CI, then M5 (README/benchmarks/profiling), or the WEB-13
+  parsing, body section in `check_http.sh`). Next: M5 (README architecture diagram, `wrk` baseline + `docs/PERFORMANCE.md`), or the WEB-13
   follow-ups in Known issues.
 - Verification scripts live in `scripts/`: `check_connection_limit.sh` (WEB-1),
   `check_reactor.sh` (WEB-2, uses strace and `ss`), `check_write_path.sh` (WEB-3),
@@ -282,7 +284,9 @@ CI (WEB-15): `.github/workflows/ci.yml` on push/PR to `main`. The runners are th
 toolchain (Ubuntu 24.04: glibc 2.39, GCC 13, Clang 18), older than local Fedora (glibc 2.43, GCC 16,
 Clang 22): include kernel UAPI headers (e.g. `<linux/openat2.h>`) explicitly rather than relying on
 new glibc. Not in CI: `check_scale.sh`, `check_reactor.sh`, `check_write_path.sh` under ASan. The
-sanitize job lowers `vm.mmap_rnd_bits` to 28 (ASan vs high ASLR entropy). No `-Werror` yet.
+sanitize job lowers `vm.mmap_rnd_bits` to 28 (ASan vs high ASLR entropy). Warnings are errors in CI
+(WEB-18: `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` in `build` and `sanitize`; GoogleTest targets set
+`COMPILE_WARNING_AS_ERROR OFF`). Local builds don't use it by default; pass the flag to reproduce CI.
 
 ## Known issues (M1 backlog)
 
@@ -355,9 +359,11 @@ dropped the startup-line flush (explicit `std::flush`); `registerRoutes` takes t
 `Router::dispatchExact` checks the method index bound first and binds the handler by reference (no
 per-request `std::function` copy); unused `client/` removed (it sent 1028 bytes of NUL padding).
 
-Open:
+Fixed (WEB-18): `-Werror` in CI (`CMAKE_COMPILE_WARNING_AS_ERROR`, GoogleTest exempt);
+`check_connection_limit.sh`, `check_reactor.sh`, `check_write_path.sh` ignored their port argument
+(always 8080).
 
-- (WEB-15) No `-Werror` in CI yet; add it now that GCC 13/16 and Clang 18/22 are warning-free.
+Open:
 
 - (WEB-16) The out-of-range `method_idx` branch in `Router::dispatchExact` answers 405 with a fixed
   `Allow: GET, HEAD, POST`, not the path's methods. Unreachable today (parser returns 501).

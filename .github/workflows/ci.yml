@@ -6,6 +6,10 @@
 #   tidy                clang-tidy 18 over every project TU (WEB-16, scripts/run_clang_tidy.sh); any
 #                       finding fails the job. Local clang-tidy 22 is a superset: run it before pushing.
 #
+# Both compiling jobs configure with CMAKE_COMPILE_WARNING_AS_ERROR=ON (WEB-18): any warning in
+# project code fails CI. GoogleTest's own targets opt out in tests/CMakeLists.txt. The tidy job
+# only configures, so the flag would do nothing there (clang-tidy has WarningsAsErrors '*').
+#
 # Not run here: check_scale.sh (needs ulimit -n 20000 and 10k sockets), check_reactor.sh (strace +
 # ptrace), check_write_path.sh under ASan (known failure, quadratic buf.erase; profiling ticket).
 name: CI
@@ -57,7 +61,7 @@ jobs:
           uname -r
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -126,7 +130,7 @@ jobs:
           uname -r
 
       - name: Configure
-        run: cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DWEBSERVER_SANITIZE=ON
+        run: cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DWEBSERVER_SANITIZE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
       - name: Build
         run: cmake --build build-asan --parallel

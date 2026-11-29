@@ -17,7 +17,7 @@ pass() { echo "PASS: $*"; }
 command -v ss >/dev/null || fail "'ss' (iproute2) is required"
 
 WWW_ROOT="$(mktemp -d)" # WEB-11: document root for the /static/ mount
-"$SERVER_BIN" --max-connections "$LIMIT" --root "$WWW_ROOT" >/dev/null 2>&1 &
+"$SERVER_BIN" --port "$PORT" --max-connections "$LIMIT" --root "$WWW_ROOT" >/dev/null 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; rm -rf "$WWW_ROOT"' EXIT
 sleep 0.5
