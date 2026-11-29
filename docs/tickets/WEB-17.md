@@ -84,5 +84,15 @@ Fresh builds on branch `web-17`:
 - `ServerBufferTest` repeated: 10x in `build`, 3x in `build-asan`, no failures.
 - `scripts/run_clang_tidy.sh build '/tests/'` (clang-tidy 22.1.8): exit 0; `ServerTestHelpers.h`
   also checked with `--header-filter` (the project filter only covers `server/` and `common/`).
-- `scripts/check_http.sh`, `check_write_path.sh`, `check_args.sh`, `check_idle_timeout.sh`,
-  `check_connection_limit.sh`: all pass.
+- `/ship-ticket` re-run after the commits: `cmake --build build --clean-first` (0 warnings), ctest
+  269/269 pass (1 disabled), and all seven scripts pass against that build:
+
+  ```
+  check_args              ALL CHECKS PASSED
+  check_connection_limit  All checks passed.
+  check_http              All HTTP checks passed.
+  check_idle_timeout      ALL CHECKS PASSED
+  check_reactor           All executed checks passed.
+  check_scale             All checks passed.
+  check_write_path        All write-path checks passed.
+  ```
