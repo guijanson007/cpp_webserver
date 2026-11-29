@@ -97,7 +97,6 @@ void registerRoutes(http::Router &router, const std::filesystem::path &rootDirec
 
 int main(int argc, char *argv[])
 {
-    int web18_deliberate_unused_warning = 0; // WEB-18: proves -Werror fails CI, reverted next
     /* Optimization: Disable synchronization between C and C++ standard streams for performance. */
     std::ios_base::sync_with_stdio(false);
 
