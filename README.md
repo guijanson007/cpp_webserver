@@ -16,7 +16,8 @@ tested and benchmarked server where every design decision is backed by profiling
 > `--idle-timeout` seconds (WEB-13), which completes M3. An opt-in ASan + UBSan build runs every
 > test and check script clean (WEB-14). GitHub Actions builds and tests every push and pull
 > request with GCC, Clang and ASan + UBSan (WEB-15), clang-tidy runs with zero findings as a CI
-> job (WEB-16), and any compiler warning in project code fails CI (WEB-18).
+> job (WEB-16), and any compiler warning in project code fails CI (WEB-18). A fixed `wrk` matrix
+(`scripts/bench.sh`) and a first baseline are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) (WEB-19).
 > See [Progress](#progress).
 
 ## Platform and design decisions
@@ -275,6 +276,14 @@ cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release
 ```
 
+Profiling build (WEB-19), exactly `-O2 -g -fno-omit-frame-pointer`. It is a configure error to combine
+it with a build type or with `WEBSERVER_SANITIZE`:
+
+```sh
+cmake -S . -B build-prof -DWEBSERVER_PROFILE=ON
+cmake --build build-prof
+```
+
 ## Run
 
 ```sh
@@ -352,6 +361,17 @@ These start the server themselves. Each takes `[server-binary] [port]` and defau
 The scripts count connections with `ss`, not server logs. All of them start the server with a
 temporary `--root`.
 
+### Benchmark
+
+`scripts/bench.sh [server-binary] [port]` (WEB-19, defaults `build-prof/server/server` and 18080) runs a
+fixed `wrk` matrix: `/`, a 1 KiB and a 100 KiB file at 64 connections, and the 1 KiB file at 10,000. The
+server and `wrk` are pinned to different cores, runs are interleaved and repeated, and the report gives
+the median, the spread between runs and the machine's state. Socket errors, non-2xx responses or a dead
+server make it exit 1. It can also measure another running server (`--url`). It needs `wrk`, takes
+about 5 minutes and is not a CI job (shared runners are too noisy).
+
+Method, baseline and noise limits: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main` (WEB-15), on
@@ -374,21 +394,20 @@ case, see Known cleanups). Run those locally.
 common/        shared utilities: FileDescriptor, Error, Result, ParseNumber, FileReader
 server/        reactor, sockets, connection handling, HTTP parser, router, static files (http/), main
 tests/         GoogleTest unit tests
-scripts/       end-to-end check scripts
+scripts/       end-to-end check scripts, clang-tidy runner, benchmark
+docs/PERFORMANCE.md  benchmark method, baseline, optimisation log
 docs/tickets/  one ticket per unit of work (WEB-<n>)
 ```
 
-Planned: `docs/PERFORMANCE.md`.
-
 ## Progress
 
-### Estimated completion: 90%
+### Estimated completion: 94%
 
 ```
-[##################..]  90%   (43 of 48 required items)
+[###################.]  94%   (48 of 51 required items)
 ```
 
-How it is computed: the checklist below has 48 required items across milestones M1-M5.
+How it is computed: the checklist below has 51 required items across milestones M1-M5.
 Each counts equally. M6 is optional and excluded. This is a rough measure of item count,
 not effort. The HTTP parser and the benchmarking work are likely heavier than the
 average done item, so real progress is probably a bit lower.
@@ -481,15 +500,21 @@ constraints, `SocketIo` wrapper layer, `FileDescriptor` RAII, seven end-to-end c
 (the older ones ported to HTTP, plus `check_args.sh` and `check_idle_timeout.sh`), 431/414 size limits in the parser, HTTP/1.0 and
 `Connection` token-list handling.
 
+**M5 (in progress, 5/8): benchmarking (WEB-19)**
+
+- [x] Profiling build: `WEBSERVER_PROFILE` (`-O2 -g -fno-omit-frame-pointer`)
+- [x] `scripts/bench.sh`: fixed, pinned, repeated `wrk` matrix that reports the spread
+- [x] Baseline in `docs/PERFORMANCE.md` with CPU model, kernel, method and noise limits
+- [x] `curl` and `wrk` both work against the server
+- [x] 10k+ concurrent keep-alive connections without crashing (`wrk -c10000`, no socket errors)
+
 ### Planned
 
-**M5: Polish (0/5)**
+**M5: Polish (remaining, 3 of 8)**
 
 - [ ] Architecture diagram polish and final README
 - [ ] `wrk` benchmark against Nginx serving the same static file
-- [ ] `docs/PERFORMANCE.md` with before/after tables, committed flamegraphs, CPU model and kernel
-- [ ] `curl` and `wrk` both work against the server
-- [ ] 10k+ concurrent keep-alive connections without crashing
+- [ ] `docs/PERFORMANCE.md`: before/after tables and committed flamegraphs
 
 **M6: Optional, only after M5 ships**
 
@@ -517,7 +542,10 @@ constraints, `SocketIo` wrapper layer, `FileDescriptor` RAII, seven end-to-end c
 - [ ] Move the `timerfd` calls in `Server` behind a `TimerFd` wrapper (WEB-13)
 - [ ] Request-head deadline against slowloris (a trickling client keeps resetting its idle timer)
 - [ ] `check_write_path.sh` backpressure fails under ASan: the per-request `buf.erase` is quadratic
-  on 100k pipelined requests (WEB-13, WEB-14; profiling ticket)
+  on 100k pipelined requests (WEB-13, WEB-14; profiling ticket). It also fails without sanitizers on a
+  slow core: with turbo off (1.9 GHz) a second client waits about 5 s (WEB-19)
+- [ ] `--idle-timeout 0`: `clientCallback` sets a deadline although `accept()` stores none; only the early
+  return in `timerCallback` keeps those connections open (WEB-19, latent)
 - [x] Clang 22 warns inside GoogleTest 1.15.2 (`-Wcharacter-conversion` in `gtest-printers.h`):
   silenced on GoogleTest's own targets only (WEB-15)
 - [x] `FileReader.h` did not build on glibc < 2.42 (`open_how` and `RESOLVE_*` missing from
