@@ -80,7 +80,7 @@ plus CPU model and kernel so runs are reproducible.
   fixed parameters.
 - Profiling build: `-O2 -g -fno-omit-frame-pointer`.
 - Decisions to settle with data: edge- vs level-triggered epoll; read buffer size
-  (currently magic 1028 bytes); copying vs zero-copy parsing; `read`+`write` vs
+  (currently 4096 bytes); copying vs zero-copy parsing; `read`+`write` vs
   `sendfile()`; per-request allocations / reusable per-connection buffers; single
   thread vs pool (M6).
 
@@ -119,6 +119,8 @@ scripts/check_*.sh                       WEB-1..WEB-4 and WEB-7 checks (see Work
 docs/tickets/WEB-<n>.md                  tickets from /next_task
 .github/workflows/ci.yml                 CI (WEB-15): gcc + clang build/ctest, check_http.sh, ASan+UBSan ctest, clang-tidy (WEB-16)
 .clang-tidy, tests/.clang-tidy           clang-tidy checks (WEB-16): every disabled check has a reason; WarningsAsErrors '*'
+scripts/bench.sh                         wrk benchmark matrix (WEB-19): pinned, interleaved, reports spread; `--url` for other servers
+docs/PERFORMANCE.md                      benchmark method, baseline, hypotheses, optimisation log (WEB-19)
 scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, tests/ TUs (WEB-16)
 ```
 
@@ -209,7 +211,8 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
 ## Workflow conventions
 
 - Tickets: `/next_task` writes `WEB-<n>`; put the id in every commit message. Latest:
-  WEB-18 (done: `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` in the CI `build` and `sanitize` jobs, GoogleTest
+  WEB-19 (done: `WEBSERVER_PROFILE`, `scripts/bench.sh`, baseline in `docs/PERFORMANCE.md`; first M5 slice).
+  Before that WEB-18 (done: `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` in the CI `build` and `sanitize` jobs, GoogleTest
   targets exempt; three check scripts now pass `--port`; M4 closed). Before that
   WEB-17 (done: `ServerBufferTest`, 11 in-process buffer tests over loopback, fixture moved to
   `tests/ServerTestHelpers.h`; every case was mutation-checked against `Server.h`; M4 complete).
@@ -224,8 +227,8 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
   Before that WEB-12 (done: handler exceptions -> 500 + close in `Router::route`, close flags combined in `Server`,
   `class [[nodiscard]] Result`, `-Wall -Wextra -Wpedantic` on every target). Before that WEB-11 (done: static files, MIME, `openat2` traversal protection, `Router::mount`, required `--root`,
   `static-*` cases in `check_http.sh`). Before that WEB-10 (done: router, 404/405, routing section in `check_http.sh`). Before that WEB-9 (done: strict argument parsing, `check_args.sh`). Before that WEB-8 (done: `Content-Length` bodies, 413, `Transfer-Encoding` 501, read-result check before
-  parsing, body section in `check_http.sh`). Next: M5 (README architecture diagram, `wrk` baseline + `docs/PERFORMANCE.md`), or the WEB-13
-  follow-ups in Known issues.
+  parsing, body section in `check_http.sh`). Next: M5 (WEB-20 Nginx comparison, WEB-21 flamegraphs and
+  `strace -c`), or the WEB-13 follow-ups in Known issues.
 - Verification scripts live in `scripts/`: `check_connection_limit.sh` (WEB-1),
   `check_reactor.sh` (WEB-2, uses strace and `ss`), `check_write_path.sh` (WEB-3),
   `check_scale.sh` (WEB-4: cap, 10k idle connections, fd exhaustion), `check_args.sh` (WEB-9: CLI validation), `check_idle_timeout.sh` (WEB-13: idle close, activity
@@ -271,6 +274,13 @@ ctest --test-dir build --output-on-failure                # all unit tests
 build/tests/common_tests --gtest_filter='SocketIo*'       # one suite/test (binary: common_tests)
 scripts/check_write_path.sh [server-binary] [port]        # check scripts default to build/server/server, port 8080
 ```
+
+Profiling and benchmark (WEB-19): `cmake -S . -B build-prof -DWEBSERVER_PROFILE=ON` (exactly
+`-O2 -g -fno-omit-frame-pointer`; a build type or `WEBSERVER_SANITIZE` is a configure error), then
+`scripts/bench.sh` (5 min). Numbers for `docs/PERFORMANCE.md`: turbo off (`no_turbo=1`, needs root),
+desktop programs closed, before and after in one session; discard passes marked NOISY. Restore turbo
+before the check scripts: `check_write_path.sh` fails at 1.9 GHz (Known issues). `perf record` is refused
+for the normal user here (`perf_event_paranoid=2`, possibly SELinux); sort that out before flamegraphs.
 
 clang-tidy (WEB-16): `scripts/run_clang_tidy.sh [build-dir]` (needs a configured build; exit 0 = clean).
 CI runs clang-tidy 18; local clang-tidy 22 reports a superset (e.g. designated initializers, integer
@@ -363,8 +373,16 @@ Fixed (WEB-18): `-Werror` in CI (`CMAKE_COMPILE_WARNING_AS_ERROR`, GoogleTest ex
 `check_connection_limit.sh`, `check_reactor.sh`, `check_write_path.sh` ignored their port argument
 (always 8080).
 
+Added (WEB-19): profiling build, benchmark script, baseline; no change under `server/` or `common/`.
+
 Open:
 
+- (WEB-19) `check_write_path.sh` backpressure fails with turbo off (1.9 GHz), on `main` as well, Debug and
+  `-O2`: the second client waits 4.5-5.6 s (1.1-1.3 s with turbo on; budget 3 s). Pure user CPU; the
+  quadratic `buf.erase` below is the likely cause (not yet profiled). One client can stall all others.
+- (WEB-19) `clientCallback` sets `expiresAt = now + idleTimeout` even when the timeout is 0, while
+  `accept()` stores `nullopt`; and `nullopt <= now` is true in the sweep. Only the early return in
+  `timerCallback` keeps timeout-0 connections open: keep that guard when changing the timer.
 - (WEB-16) The out-of-range `method_idx` branch in `Router::dispatchExact` answers 405 with a fixed
   `Allow: GET, HEAD, POST`, not the path's methods. Unreachable today (parser returns 501).
 - Mount 405 is built in both `Router::route` and `StaticFileHandler`.
