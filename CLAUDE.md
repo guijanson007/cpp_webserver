@@ -120,6 +120,7 @@ docs/tickets/WEB-<n>.md                  tickets from /next_task
 .github/workflows/ci.yml                 CI (WEB-15): gcc + clang build/ctest, check_http.sh, ASan+UBSan ctest, clang-tidy (WEB-16)
 .clang-tidy, tests/.clang-tidy           clang-tidy checks (WEB-16): every disabled check has a reason; WarningsAsErrors '*'
 scripts/bench.sh                         wrk benchmark matrix (WEB-19): pinned, interleaved, reports spread; `--url` for other servers
+scripts/bench_nginx.sh, bench/nginx.conf  same matrix against single-worker Nginx on the same core (WEB-20)
 docs/PERFORMANCE.md                      benchmark method, baseline, hypotheses, optimisation log (WEB-19)
 scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, tests/ TUs (WEB-16)
 ```
@@ -211,7 +212,8 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
 ## Workflow conventions
 
 - Tickets: `/next_task` writes `WEB-<n>`; put the id in every commit message. Latest:
-  WEB-19 (done: `WEBSERVER_PROFILE`, `scripts/bench.sh`, baseline in `docs/PERFORMANCE.md`; first M5 slice).
+  WEB-20 (done: `bench/nginx.conf`, `scripts/bench_nginx.sh`; vs single-worker Nginx at 1.9 GHz: 1.26x on `/`,
+  1.70x on 1 KiB, 0.52x on 100 KiB (Nginx `sendfile`), 1.75x at 10k conns; H7 added). Before that WEB-19 (done: `WEBSERVER_PROFILE`, `scripts/bench.sh`, baseline in `docs/PERFORMANCE.md`; first M5 slice).
   Before that WEB-18 (done: `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` in the CI `build` and `sanitize` jobs, GoogleTest
   targets exempt; three check scripts now pass `--port`; M4 closed). Before that
   WEB-17 (done: `ServerBufferTest`, 11 in-process buffer tests over loopback, fixture moved to
@@ -227,7 +229,7 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
   Before that WEB-12 (done: handler exceptions -> 500 + close in `Router::route`, close flags combined in `Server`,
   `class [[nodiscard]] Result`, `-Wall -Wextra -Wpedantic` on every target). Before that WEB-11 (done: static files, MIME, `openat2` traversal protection, `Router::mount`, required `--root`,
   `static-*` cases in `check_http.sh`). Before that WEB-10 (done: router, 404/405, routing section in `check_http.sh`). Before that WEB-9 (done: strict argument parsing, `check_args.sh`). Before that WEB-8 (done: `Content-Length` bodies, 413, `Transfer-Encoding` 501, read-result check before
-  parsing, body section in `check_http.sh`). Next: M5 (WEB-20 Nginx comparison, WEB-21 flamegraphs and
+  parsing, body section in `check_http.sh`). Next: M5 (WEB-21 flamegraphs and
   `strace -c`), or the WEB-13 follow-ups in Known issues.
 - Verification scripts live in `scripts/`: `check_connection_limit.sh` (WEB-1),
   `check_reactor.sh` (WEB-2, uses strace and `ss`), `check_write_path.sh` (WEB-3),
