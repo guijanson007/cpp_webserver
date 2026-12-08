@@ -149,10 +149,12 @@ Not measured yet. Each one needs a profile before any change.
 | H4 | Draining until `EAGAIN` adds one `read` per wakeup that level-triggered epoll would not need | `SocketIo::readAllAvailable` | `strace -c` |
 | H5 | The 4096-byte read buffer is larger than these requests need, with no effect here; it matters for large `POST` bodies | `SocketIo::readAllAvailable` | a `POST` cell |
 | H6 | `buf.erase` per pipelined request is quadratic | `Server::clientCallback` | a pipelined cell (this matrix does not pipeline) |
+| H7 | Nginx is slower on small responses because it makes more syscalls and writes more header bytes per request | Nginx worker, `bench/nginx.conf` | `strace -c -f` on both servers during `static-1k` |
 
 ## Nginx comparison
 
-**Status:** tooling ready (WEB-20); the measured session is still to be run (turbo off, desktop closed).
+**Status:** measured (WEB-20), 2026-12-08, one session with turbo off and desktop programs closed. Every
+pass had a spread of at most 2.3%, and our two passes agree within 1.0% in every cell.
 
 Session order, all in one sitting so the clock and the machine state are the same:
 
@@ -187,15 +189,65 @@ us. `open_file_cache` would make Nginx faster still; it is a possible follow-up 
 
 ### Results
 
-To fill in from the session above: three tables (A, B, C) as printed by the scripts, then one summary
-table with a ratio column (ours / Nginx, from the median of A and C).
+Same machine and environment as the baseline (i7-8665U, kernel 7.3.3, turbo off, core at 1900 MHz),
+server commit `85cf67e` (no change under `server/` since the baseline), Nginx 1.30.7.
 
-| Cell | Ours (A) | Ours (C) | Nginx (B) | Ours / Nginx |
-| --- | ---: | ---: | ---: | ---: |
-| `hello` / | | | | |
-| `static-1k` | | | | |
-| `static-100k` | | | | |
-| `static-1k-10k-conns` | | | | |
+Pass A, our server:
+
+| Cell | Connections | Median req/s | Min | Max | Spread | p50 (ms) | p99 (ms) | Process CPU | Core busy | Clock (MHz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `hello` / | 64 | 81802 | 81476 | 82109 | 0.8% | 0.75 | 1.13 | 65% | 100% | 1900 |
+| `static-1k` /static/1k.html | 64 | 42531 | 41961 | 42760 | 1.9% | 1.46 | 2.10 | 75% | 100% | 1900 |
+| `static-100k` /static/100k.bin | 64 | 9817 | 9774 | 9884 | 1.1% | 6.34 | 7.83 | 87% | 100% | 1900 |
+| `static-1k-10k-conns` /static/1k.html | 10000 | 38347 | 38074 | 38513 | 1.1% | 249.58 | 299.62 | 74% | 98% | 1900 |
+
+Pass B, Nginx (one worker, CPU 0):
+
+| Cell | Connections | Median req/s | Min | Max | Spread | p50 (ms) | p99 (ms) | Process CPU | Core busy | Clock (MHz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `hello` / | 64 | 64912 | 64376 | 65186 | 1.2% | 0.94 | 1.38 | 70% | 100% | 1900 |
+| `static-1k` /static/1k.html | 64 | 24822 | 24642 | 25207 | 2.3% | 2.49 | 3.47 | 73% | 100% | 1900 |
+| `static-100k` /static/100k.bin | 64 | 18781 | 18706 | 18940 | 1.2% | 3.29 | 4.31 | 73% | 100% | 1900 |
+| `static-1k-10k-conns` /static/1k.html | 10000 | 21854 | 21788 | 21991 | 0.9% | 435.93 | 533.30 | 71% | 98% | 1900 |
+
+Pass C, our server again (drift check):
+
+| Cell | Connections | Median req/s | Min | Max | Spread | p50 (ms) | p99 (ms) | Process CPU | Core busy | Clock (MHz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `hello` / | 64 | 81243 | 80949 | 81782 | 1.0% | 0.75 | 1.11 | 65% | 100% | 1900 |
+| `static-1k` /static/1k.html | 64 | 42094 | 41864 | 42281 | 1.0% | 1.47 | 1.99 | 75% | 100% | 1900 |
+| `static-100k` /static/100k.bin | 64 | 9827 | 9773 | 9937 | 1.7% | 6.32 | 7.86 | 87% | 100% | 1900 |
+| `static-1k-10k-conns` /static/1k.html | 10000 | 38076 | 37782 | 38224 | 1.2% | 251.07 | 303.76 | 74% | 98% | 1900 |
+
+Summary (ours = mean of the A and C medians):
+
+| Cell | Ours (A) | Ours (C) | A vs C | Nginx (B) | Ours / Nginx |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `hello` / | 81802 | 81243 | 0.7% | 64912 | **1.26x** |
+| `static-1k` | 42531 | 42094 | 1.0% | 24822 | **1.70x** |
+| `static-100k` | 9817 | 9827 | 0.1% | 18781 | **0.52x** |
+| `static-1k-10k-conns` | 38347 | 38076 | 0.7% | 21854 | **1.75x** |
+
+What the numbers show:
+
+- Every cell ran with the measured core 98-100% busy, for both servers, so these are server limits.
+- Our server is ahead on the fixed response and on the 1 KiB file, at 64 and at 10,000 connections.
+- Nginx serves the 100 KiB file at 1.91 times our rate, with less process CPU (73% against 87%).
+- Pass A and pass C agree with the WEB-19 baseline within 3% in every cell.
+
+How to read it (hypotheses, not measured; `strace -c` and flamegraphs are WEB-21):
+
+- **100 KiB: copies.** Nginx hands the file to the kernel with `sendfile`. We `read` 100 KiB into a
+  string, copy it into the serialized response and `send` it from user space. This is H2, and the size
+  of the gap makes it the first optimisation candidate.
+- **Small responses: per-request work in Nginx.** Nginx is general: a phase engine per request, a
+  formatted `Date`, `ETag` and `Last-Modified`, and 173 more header bytes per 1 KiB response (1263
+  bytes against 1090, about 16%). With `open_file_cache` off (the default) it also opens, `fstat`s and
+  closes the file on every request, as we do. Header bytes alone do not explain a 1.7x gap; a syscall
+  count per request (H7) should.
+- **Not a claim that our server is faster than Nginx in general.** This is one worker, loopback, a fixed
+  13-byte route and two files. Nginx with `open_file_cache`, more workers or real file sizes is a
+  different comparison. Our server also does less: no `Date`, no validators, no `Range`.
 
 ## Optimisation log
 
@@ -207,6 +259,5 @@ One row per change: median before and after, both measured in the same session.
 
 ## Not measured yet
 
-- Nginx: tooling ready (WEB-20), measured session pending
 - Flamegraphs, `perf stat`, `strace -c` and `heaptrack`
 - Edge- vs level-triggered epoll, and one thread vs a pool (M6)

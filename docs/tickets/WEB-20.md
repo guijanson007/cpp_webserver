@@ -5,7 +5,7 @@
 **Priority:** High (Definition of Done item: README table of requests/sec vs Nginx serving the same file)
 **Estimate:** 2-3 h
 **Mode:** Pair (benchmark config, scripts and docs; no changes under `server/` or `common/`)
-**Status:** in progress: tooling done, measured session (turbo off) still to run
+**Status:** measured; PR pending
 
 ### Description
 WEB-19 recorded a stable baseline and gave `bench.sh` a `--url/--pid` mode. This ticket runs the same
@@ -26,10 +26,10 @@ profiling tickets (H1/H2: per-request `openat2` + read vs `sendfile`).
   (checked by `bench_nginx.sh` before every run)
 - [x] The Nginx worker runs pinned to CPU 0; `bench.sh` reports core busy and clock for it
 - [x] c=10000 completes without socket errors against Nginx (smoke run, turbo on)
-- [ ] Three passes (ours, Nginx, ours) with turbo off, none NOISY, ours A vs C within 3%
+- [x] Three passes (ours, Nginx, ours) with turbo off, none NOISY, ours A vs C within 3% (max 1.0%)
 - [x] `PERFORMANCE.md` lists what differs between the servers (equal-terms table)
-- [ ] `PERFORMANCE.md` results tables and ratio column filled in
-- [ ] README M5 checklist ticked with a short req/s table
+- [x] `PERFORMANCE.md` results tables and ratio column filled in
+- [x] README M5 checklist ticked with a short req/s table
 - [ ] Branch pushed, PR against `main`, `WEB-20` in every commit
 - [x] No change under `server/` or `common/`
 
@@ -65,8 +65,26 @@ Only to prove the script works end to end: Nginx answered every cell, including 
 errors, worker on CPU 0, core 91-100% busy. Numbers with turbo on are not comparable (see
 `PERFORMANCE.md`, Stability) and are not recorded.
 
+### Result
+| Cell | Ours (A / C) | Nginx | Ours / Nginx |
+| --- | ---: | ---: | ---: |
+| `/` c=64 | 81802 / 81243 | 64912 | 1.26x |
+| 1 KiB c=64 | 42531 / 42094 | 24822 | 1.70x |
+| 100 KiB c=64 | 9817 / 9827 | 18781 | 0.52x |
+| 1 KiB c=10000 | 38347 / 38076 | 21854 | 1.75x |
+
+- Nginx wins only on 100 KiB, with less process CPU (73% vs 87%): `sendfile` against our read + copy
+  (H2). This is the strongest optimisation lead so far.
+- Our server is ahead on small responses. Not profiled; H7 (syscalls and header bytes per request in
+  Nginx) added to `PERFORMANCE.md` for WEB-21. Not a general "faster than Nginx" claim: one worker, no
+  `open_file_cache`, and our server does less per response (no `Date`, validators, `Range`).
+- Ours matches the WEB-19 baseline within 3% in every cell (no regression since).
+
 ## Verification
 - `BENCH_RUNS=1 BENCH_DURATION=2 BENCH_WARMUP=0 BENCH_COOLDOWN=0 scripts/bench_nginx.sh`: exit 0, all
   four cells, worker affinity 0, no Nginx process and nothing on port 8081 left afterwards.
 - `curl -sI` on both servers for the header byte counts above.
-- Pending: the measured session in `PERFORMANCE.md` (needs root for `no_turbo`, desktop closed).
+- Measured session, 2026-12-08, turbo off (`no_turbo=1`, clock 1900 MHz in every run), browser closed,
+  `build-prof` binary from `85cf67e`: pass A (ours), pass B (`bench_nginx.sh`), pass C (ours), all
+  exit 0, spread at most 2.3%, no socket errors at c=10000. Tables in `PERFORMANCE.md`.
+- Pending: `ctest` and `check_*.sh` with turbo back on on a fresh build, then push and PR.

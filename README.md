@@ -371,8 +371,22 @@ server make it exit 1. It can also measure another running server (`--url`). It 
 about 5 minutes and is not a CI job (shared runners are too noisy).
 
 `scripts/bench_nginx.sh [port]` (WEB-20) runs the same matrix against a single-worker Nginx
-(`bench/nginx.conf`, unprivileged, temp prefix) pinned to the same core and serving the same files. The
-comparison table goes in `docs/PERFORMANCE.md` once a quiet session (turbo off) has been run.
+(`bench/nginx.conf`, unprivileged, temp prefix) pinned to the same core and serving the same files. 
+
+Against Nginx 1.30.7 (one worker each on the same core, loopback, turbo off at 1.9 GHz, median of 5 x
+10 s; our column is the mean of two passes that agree within 1%):
+
+| Request | Connections | This server (req/s) | Nginx (req/s) | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| `GET /` (13-byte body) | 64 | 81.5k | 64.9k | 1.26x |
+| 1 KiB static file | 64 | 42.3k | 24.8k | 1.70x |
+| 100 KiB static file | 64 | 9.8k | 18.8k | **0.52x** |
+| 1 KiB static file | 10,000 | 38.2k | 21.9k | 1.75x |
+
+Nginx wins clearly on the 100 KiB file: it uses `sendfile`, while this server reads the file into memory
+and copies it. On small responses Nginx does more per request (more headers, a general request pipeline)
+and this server does less (no `Date`, `ETag` or `Range`). Neither explanation is profiled yet. Full
+tables, the equal-terms list and the hypotheses: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#nginx-comparison).
 
 Method, baseline and noise limits: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
@@ -405,10 +419,10 @@ docs/tickets/  one ticket per unit of work (WEB-<n>)
 
 ## Progress
 
-### Estimated completion: 94%
+### Estimated completion: 96%
 
 ```
-[###################.]  94%   (48 of 51 required items)
+[###################.]  96%   (49 of 51 required items)
 ```
 
 How it is computed: the checklist below has 51 required items across milestones M1-M5.
@@ -504,20 +518,20 @@ constraints, `SocketIo` wrapper layer, `FileDescriptor` RAII, seven end-to-end c
 (the older ones ported to HTTP, plus `check_args.sh` and `check_idle_timeout.sh`), 431/414 size limits in the parser, HTTP/1.0 and
 `Connection` token-list handling.
 
-**M5 (in progress, 5/8): benchmarking (WEB-19)**
+**M5 (in progress, 6/8): benchmarking (WEB-19, WEB-20)**
 
 - [x] Profiling build: `WEBSERVER_PROFILE` (`-O2 -g -fno-omit-frame-pointer`)
 - [x] `scripts/bench.sh`: fixed, pinned, repeated `wrk` matrix that reports the spread
 - [x] Baseline in `docs/PERFORMANCE.md` with CPU model, kernel, method and noise limits
 - [x] `curl` and `wrk` both work against the server
 - [x] 10k+ concurrent keep-alive connections without crashing (`wrk -c10000`, no socket errors)
+- [x] `wrk` benchmark against Nginx serving the same static file (WEB-20)
 
 ### Planned
 
-**M5: Polish (remaining, 3 of 8)**
+**M5: Polish (remaining, 2 of 8)**
 
 - [ ] Architecture diagram polish and final README
-- [ ] `wrk` benchmark against Nginx serving the same static file
 - [ ] `docs/PERFORMANCE.md`: before/after tables and committed flamegraphs
 
 **M6: Optional, only after M5 ships**
