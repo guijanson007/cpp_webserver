@@ -177,6 +177,7 @@ Pass A and pass C must agree within 3% per cell, and no pass may be NOISY; other
 | Listen backlog | 10,000 (capped by `somaxconn`) | `backlog=10000` |
 | `/` | `text/plain`, 13 bytes | `return 200 "Hello, World!"`, `text/plain` |
 | File body | `openat2` + `read` into a string, copied into the response, `send` | `sendfile` (the shipped distribution config enables it) |
+| `TCP_NODELAY` | not set (Nagle on) | on for keep-alive connections (`tcp_nodelay on`, the default) |
 | File metadata | none cached | none cached (`open_file_cache` off, the default) |
 | Response head, `/static/1k.html` | 66 bytes (`Content-Length`, `Content-Type`) | 239 bytes (adds `Server`, `Date`, `Last-Modified`, `ETag`, `Accept-Ranges`, `Connection`) |
 

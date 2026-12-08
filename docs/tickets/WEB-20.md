@@ -54,6 +54,9 @@ profiling tickets (H1/H2: per-request `openat2` + read vs `sendfile`).
 - Response head for `/static/1k.html`: ours 66 bytes, Nginx 239 bytes (`Server`, `Date`,
   `Last-Modified`, `Connection`, `ETag`, `Accept-Ranges`). At 1 KiB that is a real part of the payload,
   and Nginx pays for it.
+- Nginx sets `TCP_NODELAY` on keep-alive connections (default `tcp_nodelay on`); our server never sets
+  it (only `SO_REUSEADDR` in `Server.h`). Each response is one `send`, so Nagle should rarely delay it,
+  but it is a difference. Not changed here (core code).
 - Nginx sends the file with `sendfile`; ours does `openat2` + `fstat` + `read` into a string, copies it
   into the serialized response and `send`s it.
 
