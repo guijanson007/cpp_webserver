@@ -5,7 +5,7 @@
 **Priority:** High (Definition of Done item: README table of requests/sec vs Nginx serving the same file)
 **Estimate:** 2-3 h
 **Mode:** Pair (benchmark config, scripts and docs; no changes under `server/` or `common/`)
-**Status:** measured; PR pending
+**Status:** done
 
 ### Description
 WEB-19 recorded a stable baseline and gave `bench.sh` a `--url/--pid` mode. This ticket runs the same
@@ -30,7 +30,7 @@ profiling tickets (H1/H2: per-request `openat2` + read vs `sendfile`).
 - [x] `PERFORMANCE.md` lists what differs between the servers (equal-terms table)
 - [x] `PERFORMANCE.md` results tables and ratio column filled in
 - [x] README M5 checklist ticked with a short req/s table
-- [ ] Branch pushed, PR against `main`, `WEB-20` in every commit
+- [x] Branch pushed, PR against `main`, `WEB-20` in every commit
 - [x] No change under `server/` or `common/`
 
 ## Findings
@@ -87,4 +87,5 @@ errors, worker on CPU 0, core 91-100% busy. Numbers with turbo on are not compar
 - Measured session, 2026-12-08, turbo off (`no_turbo=1`, clock 1900 MHz in every run), browser closed,
   `build-prof` binary from `85cf67e`: pass A (ours), pass B (`bench_nginx.sh`), pass C (ours), all
   exit 0, spread at most 2.3%, no socket errors at c=10000. Tables in `PERFORMANCE.md`.
-- Pending: `ctest` and `check_*.sh` with turbo back on on a fresh build, then push and PR.
+- Turbo back on, fresh Debug build with `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`: 0 warnings, ctest 269/269
+  (1 disabled, unchanged); all seven `check_*.sh` exit 0 (`check_write_path.sh` included).
