@@ -47,17 +47,16 @@ Turn it back on afterwards:
 echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo
 ```
 
-To benchmark another server, let it serve the same files under `/static/` and answer 200 on `/`:
+To benchmark Nginx on the same terms (WEB-20), use `scripts/bench_nginx.sh [port]` (default 8081). It
+starts a single-worker Nginx with `bench/nginx.conf` from a temp prefix (no root needed), pinned to the
+same CPU as our server, checks that `/` returns the same 13 bytes and that both files carry the same
+`Content-Type`, runs `bench.sh --url ... --pid <worker>`, and stops Nginx. See
+[Nginx comparison](#nginx-comparison) for the config choices.
 
-```
-scripts/bench.sh --make-files DIR
-scripts/bench.sh --url http://127.0.0.1:8081 --pid <worker-pid>
-```
-
-Pin that process to CPU 0 (`taskset -cp 0 <worker-pid>`). Otherwise the comparison is not on equal
-terms, and the report leaves out core use and clock. The server must accept 10,000 connections at once
-(for Nginx: raise `worker_connections` and `worker_rlimit_nofile`), or the last cell fails. The `hello`
-cell is only comparable if `/` returns the same 13-byte body.
+Any other server: let it serve the files from `scripts/bench.sh --make-files DIR` under `/static/` and
+answer 200 with `Hello, World!` on `/`, pin its worker to CPU 0 (`taskset -cp 0 <pid>`), then
+`scripts/bench.sh --url http://127.0.0.1:<port> --pid <worker-pid>`. It must accept 10,000 connections at
+once, or the last cell fails.
 
 ## Method
 
@@ -151,6 +150,52 @@ Not measured yet. Each one needs a profile before any change.
 | H5 | The 4096-byte read buffer is larger than these requests need, with no effect here; it matters for large `POST` bodies | `SocketIo::readAllAvailable` | a `POST` cell |
 | H6 | `buf.erase` per pipelined request is quadratic | `Server::clientCallback` | a pipelined cell (this matrix does not pipeline) |
 
+## Nginx comparison
+
+**Status:** tooling ready (WEB-20); the measured session is still to be run (turbo off, desktop closed).
+
+Session order, all in one sitting so the clock and the machine state are the same:
+
+```
+echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo
+scripts/bench.sh build-prof/server/server 18080     # pass A: ours
+scripts/bench_nginx.sh                              # pass B: Nginx
+scripts/bench.sh build-prof/server/server 18080     # pass C: ours again (drift check)
+echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo
+```
+
+Pass A and pass C must agree within 3% per cell, and no pass may be NOISY; otherwise repeat the session.
+
+### Equal terms
+
+| | Our server | Nginx (`bench/nginx.conf`) |
+| --- | --- | --- |
+| Processes on the benchmark core | 1 thread, CPU 0 | 1 worker, CPU 0 (master idle, same CPU) |
+| Keep-alive | never closes a busy connection | `keepalive_requests 1000000` (default 1000 would force reconnects) |
+| Logging | none | `access_log off` |
+| Connections / fds | `--max-connections 20000` | `worker_connections 20000`, `worker_rlimit_nofile 20000` |
+| Listen backlog | 10,000 (capped by `somaxconn`) | `backlog=10000` |
+| `/` | `text/plain`, 13 bytes | `return 200 "Hello, World!"`, `text/plain` |
+| File body | `openat2` + `read` into a string, copied into the response, `send` | `sendfile` (the shipped distribution config enables it) |
+| File metadata | none cached | none cached (`open_file_cache` off, the default) |
+| Response head, `/static/1k.html` | 66 bytes (`Content-Length`, `Content-Type`) | 239 bytes (adds `Server`, `Date`, `Last-Modified`, `ETag`, `Accept-Ranges`, `Connection`) |
+
+What is deliberately different: Nginx keeps its normal file path (`sendfile`) and its normal headers. The
+comparison is our server against Nginx as it is usually run, not against an Nginx stripped down to match
+us. `open_file_cache` would make Nginx faster still; it is a possible follow-up variant, not measured.
+
+### Results
+
+To fill in from the session above: three tables (A, B, C) as printed by the scripts, then one summary
+table with a ratio column (ours / Nginx, from the median of A and C).
+
+| Cell | Ours (A) | Ours (C) | Nginx (B) | Ours / Nginx |
+| --- | ---: | ---: | ---: | ---: |
+| `hello` / | | | | |
+| `static-1k` | | | | |
+| `static-100k` | | | | |
+| `static-1k-10k-conns` | | | | |
+
 ## Optimisation log
 
 One row per change: median before and after, both measured in the same session.
@@ -161,6 +206,6 @@ One row per change: median before and after, both measured in the same session.
 
 ## Not measured yet
 
-- Nginx serving the same files (next ticket)
+- Nginx: tooling ready (WEB-20), measured session pending
 - Flamegraphs, `perf stat`, `strace -c` and `heaptrack`
 - Edge- vs level-triggered epoll, and one thread vs a pool (M6)

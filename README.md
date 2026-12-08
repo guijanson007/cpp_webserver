@@ -370,6 +370,10 @@ the median, the spread between runs and the machine's state. Socket errors, non-
 server make it exit 1. It can also measure another running server (`--url`). It needs `wrk`, takes
 about 5 minutes and is not a CI job (shared runners are too noisy).
 
+`scripts/bench_nginx.sh [port]` (WEB-20) runs the same matrix against a single-worker Nginx
+(`bench/nginx.conf`, unprivileged, temp prefix) pinned to the same core and serving the same files. The
+comparison table goes in `docs/PERFORMANCE.md` once a quiet session (turbo off) has been run.
+
 Method, baseline and noise limits: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ### Continuous integration

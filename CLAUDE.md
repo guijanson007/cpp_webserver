@@ -120,6 +120,7 @@ docs/tickets/WEB-<n>.md                  tickets from /next_task
 .github/workflows/ci.yml                 CI (WEB-15): gcc + clang build/ctest, check_http.sh, ASan+UBSan ctest, clang-tidy (WEB-16)
 .clang-tidy, tests/.clang-tidy           clang-tidy checks (WEB-16): every disabled check has a reason; WarningsAsErrors '*'
 scripts/bench.sh                         wrk benchmark matrix (WEB-19): pinned, interleaved, reports spread; `--url` for other servers
+scripts/bench_nginx.sh, bench/nginx.conf  same matrix against single-worker Nginx on the same core (WEB-20)
 docs/PERFORMANCE.md                      benchmark method, baseline, hypotheses, optimisation log (WEB-19)
 scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, tests/ TUs (WEB-16)
 ```
@@ -211,7 +212,8 @@ scripts/run_clang_tidy.sh                run-clang-tidy over server/, common/, t
 ## Workflow conventions
 
 - Tickets: `/next_task` writes `WEB-<n>`; put the id in every commit message. Latest:
-  WEB-19 (done: `WEBSERVER_PROFILE`, `scripts/bench.sh`, baseline in `docs/PERFORMANCE.md`; first M5 slice).
+  WEB-20 (in progress: `bench/nginx.conf`, `scripts/bench_nginx.sh`, equal-terms table in `docs/PERFORMANCE.md`;
+  measured session with turbo off still to run). Before that WEB-19 (done: `WEBSERVER_PROFILE`, `scripts/bench.sh`, baseline in `docs/PERFORMANCE.md`; first M5 slice).
   Before that WEB-18 (done: `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` in the CI `build` and `sanitize` jobs, GoogleTest
   targets exempt; three check scripts now pass `--port`; M4 closed). Before that
   WEB-17 (done: `ServerBufferTest`, 11 in-process buffer tests over loopback, fixture moved to
